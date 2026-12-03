@@ -148,15 +148,6 @@ internal class JunimoNoteMenuPatch : IPatch
         if (!___specificBundlePage)
             return;
 
-        bool isIPressed = MainClass.Config.BundleMenuIngredientsKey.JustPressed(); // For the ingredients
-        bool isCPressed = MainClass.Config.BundleMenuInventoryItemsKey.JustPressed(); // For the items in inventory
-        bool isPPressed = MainClass.Config.BundleMenuPurchaseButtonKey.JustPressed(); // For the Purchase Button
-        bool isVPressed =
-            MainClass.Config.BundleMenuIngredientsInputSlotKey.JustPressed(); // For the ingredient input slots
-        bool isBackPressed = MainClass.Config.BundleMenuBackButtonKey.JustPressed(); // For the back button
-        bool isLeftShiftPressed =
-            Game1.input.GetKeyboardState().IsKeyDown(Microsoft.Xna.Framework.Input.Keys.LeftShift);
-
         if (!_announcedBundlePage)
         {
             _announcedBundlePage = true;
@@ -172,165 +163,156 @@ internal class JunimoNoteMenuPatch : IPatch
             MainClass.ScreenReader.MenuPrefixNoQueryText = $"{bundleName}, {layoutInfo}, ";
         }
 
-        if (isIPressed && !isUsingCustomKeyBinds)
-        {
-            isUsingCustomKeyBinds = true;
-            CycleThroughIngredientList(__instance, ___currentPageBundle, isLeftShiftPressed);
-            Task.Delay(200).ContinueWith(_ => { isUsingCustomKeyBinds = false; });
+        // The legacy keys only move the cursor. The element under the cursor is then
+        // narrated by NarrateBundlePageHover below, so every element is spoken from one place
+        // and is never read twice.
+        if (HandleLegacyKeys(__instance, ___currentPageBundle, x, y))
             return;
+
+        NarrateBundlePageHover(__instance, ___currentPageBundle, x, y);
+    }
+
+    /// <returns>true if a legacy key moved the cursor this frame.</returns>
+    private static bool HandleLegacyKeys(JunimoNoteMenu __instance, Bundle ___currentPageBundle, int x, int y)
+    {
+        if (isUsingCustomKeyBinds)
+            return false;
+
+        bool isLeftShiftPressed =
+            Game1.input.GetKeyboardState().IsKeyDown(Microsoft.Xna.Framework.Input.Keys.LeftShift);
+
+        ClickableComponent? target = null;
+        BundleSection targetSection = BundleSection.None;
+
+        if (MainClass.Config.BundleMenuIngredientsKey.JustPressed())
+        {
+            target = CycleThroughIngredientList(__instance, ___currentPageBundle, isLeftShiftPressed);
+            targetSection = BundleSection.Required;
+        }
+        else if (MainClass.Config.BundleMenuIngredientsInputSlotKey.JustPressed())
+        {
+            target = CycleThroughInputSlots(__instance, isLeftShiftPressed);
+            targetSection = BundleSection.Deposit;
+        }
+        else if (MainClass.Config.BundleMenuInventoryItemsKey.JustPressed())
+        {
+            target = CycleThroughInventorySlots(__instance, isLeftShiftPressed);
+            targetSection = BundleSection.Inventory;
+        }
+        else if (MainClass.Config.BundleMenuBackButtonKey.JustPressed()
+                 && __instance.backButton != null && !__instance.backButton.containsPoint(x, y))
+        {
+            target = __instance.backButton;
+        }
+        else if (MainClass.Config.BundleMenuPurchaseButtonKey.JustPressed()
+                 && __instance.purchaseButton != null && !__instance.purchaseButton.containsPoint(x, y))
+        {
+            target = __instance.purchaseButton;
         }
 
-        if (isVPressed && !isUsingCustomKeyBinds)
-        {
-            isUsingCustomKeyBinds = true;
-            CycleThroughInputSlots(__instance, ___currentPageBundle, isLeftShiftPressed);
-            Task.Delay(200).ContinueWith(_ => { isUsingCustomKeyBinds = false; });
-            return;
-        }
+        if (target == null)
+            return false;
 
-        if (isCPressed && !isUsingCustomKeyBinds)
-        {
-            isUsingCustomKeyBinds = true;
-            CycleThroughInventorySlots(__instance, ___currentPageBundle, isLeftShiftPressed);
-            Task.Delay(200).ContinueWith(_ => { isUsingCustomKeyBinds = false; });
-            return;
-        }
+        isUsingCustomKeyBinds = true;
+        Task.Delay(200).ContinueWith(_ => { isUsingCustomKeyBinds = false; });
 
-        if (isBackPressed && __instance.backButton != null
-                               && !__instance.backButton.containsPoint(x, y))
-        {
-            __instance.backButton.snapMouseCursorToCenter();
-            MainClass.ScreenReader.Say(
-                Translator.Instance.Translate("menu-junimo_note-back_button", TranslationCategory.Menu), true);
-            return;
-        }
-
-        if (isPPressed && __instance.purchaseButton != null
-                            && !__instance.purchaseButton.containsPoint(x, y))
-        {
-            __instance.purchaseButton.snapMouseCursorToCenter();
-            MainClass.ScreenReader.Say(
-                Translator.Instance.Translate("menu-junimo_note-purchase_button", TranslationCategory.Menu), true);
-            return;
-        }
-
-        // Legacy/vanilla hover navigation: no repeating section labels.
-        NarrateBundlePageHover(__instance, ___currentPageBundle, x, y, announceSections: false);
+        // The key already tells the player which section they jumped to, so don't announce it.
+        _lastSection = targetSection;
+        // Re-read the element even if the cursor was already on it.
+        MainClass.ScreenReader.PrevMenuQueryText = "";
+        target.snapMouseCursorToCenter();
+        return true;
     }
 
     private static void NarrateBundlePageHover(
         JunimoNoteMenu __instance,
         Bundle ___currentPageBundle,
         int x,
-        int y,
-        bool announceSections
+        int y
     )
     {
         if (__instance.backButton != null && __instance.backButton.containsPoint(x, y))
         {
+            EnterSection(BundleSection.None);
             MainClass.ScreenReader.TranslateAndSayWithMenuChecker("menu-junimo_note-back_button", true);
             return;
         }
 
         if (__instance.purchaseButton != null && __instance.purchaseButton.containsPoint(x, y))
         {
+            EnterSection(BundleSection.None);
             MainClass.ScreenReader.TranslateAndSayWithMenuChecker("menu-junimo_note-purchase_button", true);
             return;
         }
 
         for (int i = 0; i < __instance.ingredientList.Count; i++)
         {
-            ClickableTextureComponent ingredient = __instance.ingredientList[i];
-            if (!ingredient.containsPoint(x, y))
+            if (!__instance.ingredientList[i].containsPoint(x, y))
                 continue;
 
-            NarrateRequiredIngredient(___currentPageBundle, ingredient, i, announceSections);
+            EnterSection(BundleSection.Required);
+            NarrateRequiredIngredient(___currentPageBundle, __instance.ingredientList[i], i);
             return;
         }
 
         for (int i = 0; i < __instance.ingredientSlots.Count; i++)
         {
-            ClickableTextureComponent slot = __instance.ingredientSlots[i];
-            if (!slot.containsPoint(x, y))
+            if (!__instance.ingredientSlots[i].containsPoint(x, y))
                 continue;
 
-            NarrateDepositSlot(slot, i, useMenuChecker: true, announceSections);
+            EnterSection(BundleSection.Deposit);
+            NarrateDepositSlot(__instance.ingredientSlots[i], i);
             return;
         }
 
-        if (__instance.inventory != null
-            && !___currentPageBundle.complete
-            && ___currentPageBundle.completionTimer <= 0)
-        {
-            NarrateInventorySlot(__instance.inventory, x, y, useMenuChecker: true, announceSections);
-        }
+        if (__instance.inventory == null
+            || ___currentPageBundle.complete
+            || ___currentPageBundle.completionTimer > 0
+            || !IsHoveringInventorySlot(__instance.inventory, x, y))
+            return;
+
+        EnterSection(BundleSection.Inventory);
+        // Same narration as the museum and field office: "Donatable" leads for items the bundle accepts.
+        string donatablePrefix = Translator.Instance.Translate(
+            "menu-donation_common-donatable_item_in_inventory-prefix",
+            new { content = "" },
+            TranslationCategory.Menu
+        );
+        InventoryUtils.NarrateHoveredSlot(__instance.inventory, highlightedItemPrefix: donatablePrefix,
+            hoverX: x, hoverY: y);
     }
 
     private static void NarrateRequiredIngredient(
         Bundle currentPageBundle,
         ClickableTextureComponent ingredient,
-        int index,
-        bool announceSections
+        int index
     )
     {
-        string itemDetails = !string.IsNullOrWhiteSpace(ingredient.hoverText)
-            ? ingredient.hoverText
-            : ingredient.item?.DisplayName ?? "";
-
-        bool completed = false;
-        if (index < currentPageBundle.ingredients.Count)
-        {
-            BundleIngredientDescription description = currentPageBundle.ingredients[index];
-            completed = description.completed;
-
-            if (!completed)
-            {
-                Item? item = ingredient.item;
-                if (item == null)
-                {
-                    string representativeItemId = JunimoNoteMenu.GetRepresentativeItemId(description);
-                    item = description.preservesId == null
-                        ? ItemRegistry.Create(representativeItemId, description.stack, description.quality)
-                        : Utility.CreateFlavoredItem(
-                            representativeItemId,
-                            description.preservesId,
-                            description.quality,
-                            description.stack
-                        );
-                }
-
-                itemDetails =
-                    $"{InventoryUtils.GetPluralNameOfItem(item)}, {InventoryUtils.GetQualityFromIndex(description.quality)}";
-            }
-            else if (string.IsNullOrWhiteSpace(itemDetails) && ingredient.item != null)
-            {
-                itemDetails = ingredient.item.DisplayName;
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(itemDetails))
+        if (index >= currentPageBundle.ingredients.Count)
             return;
 
-        string translationKey = completed
-            ? "menu-junimo_note-required_ingredient_completed"
-            : "menu-junimo_note-required_ingredient";
+        BundleIngredientDescription description = currentPageBundle.ingredients[index];
+        string toSpeak;
 
-        string toSpeak = Translator.Instance.Translate(
-            translationKey,
-            new { content = itemDetails },
-            TranslationCategory.Menu
-        );
-        toSpeak = WithSectionPrefix(BundleSection.Required, toSpeak, announceSections);
+        if (description.completed)
+        {
+            string name = ingredient.item?.DisplayName ?? ingredient.hoverText ?? "";
+            toSpeak = Translator.Instance.Translate(
+                "menu-bundle-completed-prefix",
+                new { content = name },
+                TranslationCategory.Menu
+            );
+        }
+        else
+        {
+            Item item = ingredient.item ?? CreateIngredientItem(description);
+            toSpeak = $"{InventoryUtils.GetPluralNameOfItem(item)}, {InventoryUtils.GetQualityFromIndex(description.quality)}";
+        }
 
-        MainClass.ScreenReader.SayWithMenuChecker(toSpeak, true);
+        MainClass.ScreenReader.SayWithMenuChecker(toSpeak, true, $"required:{index}:{toSpeak}");
     }
 
-    private static void NarrateDepositSlot(
-        ClickableTextureComponent slot,
-        int index,
-        bool useMenuChecker,
-        bool announceSections
-    )
+    private static void NarrateDepositSlot(ClickableTextureComponent slot, int index)
     {
         string toSpeak = slot.item == null
             ? Translator.Instance.Translate(
@@ -344,99 +326,21 @@ internal class JunimoNoteMenuPatch : IPatch
                 TranslationCategory.Menu
             );
 
-        toSpeak = WithSectionPrefix(BundleSection.Deposit, toSpeak, announceSections);
-
-        if (useMenuChecker)
-            MainClass.ScreenReader.SayWithMenuChecker(toSpeak, true);
-        else
-            MainClass.ScreenReader.Say(toSpeak, true);
+        MainClass.ScreenReader.SayWithMenuChecker(toSpeak, true, $"deposit:{index}:{toSpeak}");
     }
 
-    private static void NarrateInventorySlot(
-        InventoryMenu inventoryMenu,
-        int x,
-        int y,
-        bool useMenuChecker,
-        bool announceSections
-    )
-    {
-        List<ClickableComponent> inventory = inventoryMenu.inventory;
-        IList<Item> actualInventory = inventoryMenu.actualInventory;
-
-        for (int i = 0; i < inventory.Count; i++)
-        {
-            if (!inventory[i].containsPoint(x, y))
-                continue;
-
-            // Skip invisible trailing slots.
-            if (!inventory[i].visible)
-                continue;
-
-            string toSpeak;
-            string customQuery;
-
-            if ((inventoryMenu.playerInventory || inventoryMenu.showGrayedOutSlots) && i >= actualInventory.Count)
-            {
-                toSpeak = Translator.Instance.Translate(
-                    "menu-junimo_note-inventory_item",
-                    new { content = Translator.Instance.Translate("inventory_util-locked_slot") },
-                    TranslationCategory.Menu
-                );
-                customQuery = $"junimo-inventory-locked:{i}";
-            }
-            else if (i >= actualInventory.Count || actualInventory[i] == null)
-            {
-                toSpeak = Translator.Instance.Translate(
-                    "menu-junimo_note-inventory_empty_slot",
-                    TranslationCategory.Menu
-                );
-                customQuery = $"junimo-inventory-empty:{i}";
-            }
-            else
-            {
-                // Pass isHighlighted: null so InventoryUtils does not play invalid-selection
-                // every draw frame (prevSlotIndex is only updated by NarrateHoveredSlot).
-                bool canDonate = inventoryMenu.highlightMethod(actualInventory[i]);
-                string itemDetails = InventoryUtils.GetItemDetails(
-                    actualInventory[i],
-                    i,
-                    isHighlighted: null,
-                    giveExtraDetails: !MainClass.Config.DisableInventoryVerbosity
-                );
-
-                string translationKey = canDonate
-                    ? "menu-junimo_note-inventory_donatable"
-                    : "menu-junimo_note-inventory_not_donatable";
-
-                toSpeak = Translator.Instance.Translate(
-                    translationKey,
-                    new { content = itemDetails },
-                    TranslationCategory.Menu
-                );
-                customQuery = $"junimo-inventory-item:{i}:{canDonate}:{itemDetails}";
-            }
-
-            toSpeak = WithSectionPrefix(BundleSection.Inventory, toSpeak, announceSections);
-
-            if (useMenuChecker)
-                MainClass.ScreenReader.SayWithMenuChecker(toSpeak, true, customQuery);
-            else
-                MainClass.ScreenReader.Say(toSpeak, true);
-            return;
-        }
-    }
+    private static bool IsHoveringInventorySlot(InventoryMenu inventoryMenu, int x, int y)
+        => inventoryMenu.inventory.Any(slot => slot.visible && slot.containsPoint(x, y));
 
     /// <summary>
-    /// For custom keybinds only: speak the section name once when switching between
-    /// inventory / required items / deposit slots. Legacy hover skips this entirely.
+    /// Speaks the section's name before the next element when the cursor moves into a
+    /// different section (inventory, required items, deposit slots). Within a section,
+    /// nothing extra is said.
     /// </summary>
-    private static string WithSectionPrefix(BundleSection section, string content, bool announceSections)
+    private static void EnterSection(BundleSection section)
     {
-        if (!announceSections)
-            return content;
-
         if (_lastSection == section)
-            return content;
+            return;
 
         _lastSection = section;
         string sectionKey = section switch
@@ -448,10 +352,20 @@ internal class JunimoNoteMenuPatch : IPatch
         };
 
         if (string.IsNullOrWhiteSpace(sectionKey))
-            return content;
+            return;
 
         string sectionName = Translator.Instance.Translate(sectionKey, TranslationCategory.Menu);
-        return $"{sectionName}, {content}";
+        // Appended, so the bundle name spoken on opening the page is kept in front of it.
+        MainClass.ScreenReader.MenuPrefixNoQueryText += $"{sectionName}, ";
+    }
+
+    private static Item CreateIngredientItem(BundleIngredientDescription description)
+    {
+        string representativeItemId = JunimoNoteMenu.GetRepresentativeItemId(description);
+        return description.preservesId == null
+            ? ItemRegistry.Create(representativeItemId, description.stack, description.quality)
+            : Utility.CreateFlavoredItem(representativeItemId, description.preservesId, description.quality,
+                description.stack);
     }
 
     private static string GetBundleDisplayName(Bundle bundle)
@@ -460,94 +374,46 @@ internal class JunimoNoteMenuPatch : IPatch
         return TokenParser.ParseText(displayName) ?? displayName;
     }
 
-    private static void CycleThroughIngredientList(
-        JunimoNoteMenu __instance,
-        Bundle ___currentPageBundle,
-        bool isLeftShiftPressed = false
-    )
+    private static int CycleIndex(int current, int count, bool backwards)
     {
-        if (___currentPageBundle.ingredients.Count <= 0)
-            return;
-
-        if (__instance.ingredientList.Count <= 0)
-            return;
-
-        currentIngredientListItem += (isLeftShiftPressed ? -1 : 1);
-        if (currentIngredientListItem >= ___currentPageBundle.ingredients.Count)
-            if (isLeftShiftPressed)
-                currentIngredientListItem = ___currentPageBundle.ingredients.Count - 1;
-            else
-                currentIngredientListItem = 0;
-
-        if (currentIngredientListItem < 0)
-            if (isLeftShiftPressed)
-                currentIngredientListItem = ___currentPageBundle.ingredients.Count - 1;
-            else
-                currentIngredientListItem = 0;
-
-        ClickableTextureComponent c = __instance.ingredientList[currentIngredientListItem];
-        c.snapMouseCursorToCenter();
-        NarrateRequiredIngredient(___currentPageBundle, c, currentIngredientListItem, announceSections: true);
+        int next = current + (backwards ? -1 : 1);
+        if (next >= count) return backwards ? count - 1 : 0;
+        if (next < 0) return backwards ? count - 1 : 0;
+        return next;
     }
 
-    private static void CycleThroughInputSlots(
+    private static ClickableComponent? CycleThroughIngredientList(
         JunimoNoteMenu __instance,
         Bundle ___currentPageBundle,
-        bool isLeftShiftPressed = false
+        bool isLeftShiftPressed
     )
+    {
+        int count = Math.Min(___currentPageBundle.ingredients.Count, __instance.ingredientList.Count);
+        if (count <= 0)
+            return null;
+
+        currentIngredientListItem = CycleIndex(currentIngredientListItem, count, isLeftShiftPressed);
+        return __instance.ingredientList[currentIngredientListItem];
+    }
+
+    private static ClickableComponent? CycleThroughInputSlots(JunimoNoteMenu __instance, bool isLeftShiftPressed)
     {
         if (__instance.ingredientSlots.Count <= 0)
-            return;
+            return null;
 
-        currentIngredientInputSlot += (isLeftShiftPressed ? -1 : 1);
-        if (currentIngredientInputSlot >= __instance.ingredientSlots.Count)
-            if (isLeftShiftPressed)
-                currentIngredientInputSlot = __instance.ingredientSlots.Count - 1;
-            else
-                currentIngredientInputSlot = 0;
-
-        if (currentIngredientInputSlot < 0)
-            if (isLeftShiftPressed)
-                currentIngredientInputSlot = __instance.ingredientSlots.Count - 1;
-            else
-                currentIngredientInputSlot = 0;
-
-        ClickableTextureComponent c = __instance.ingredientSlots[currentIngredientInputSlot];
-        c.snapMouseCursorToCenter();
-        NarrateDepositSlot(c, currentIngredientInputSlot, useMenuChecker: false, announceSections: true);
+        currentIngredientInputSlot = CycleIndex(currentIngredientInputSlot, __instance.ingredientSlots.Count,
+            isLeftShiftPressed);
+        return __instance.ingredientSlots[currentIngredientInputSlot];
     }
 
-    private static void CycleThroughInventorySlots(
-        JunimoNoteMenu __instance,
-        Bundle ___currentPageBundle,
-        bool isLeftShiftPressed = false
-    )
+    private static ClickableComponent? CycleThroughInventorySlots(JunimoNoteMenu __instance, bool isLeftShiftPressed)
     {
         if (__instance.inventory == null || __instance.inventory.actualInventory.Count <= 0)
-            return;
+            return null;
 
-        currentInventorySlot += (isLeftShiftPressed ? -1 : 1);
-        if (currentInventorySlot >= __instance.inventory.actualInventory.Count)
-            if (isLeftShiftPressed)
-                currentInventorySlot = __instance.inventory.actualInventory.Count - 1;
-            else
-                currentInventorySlot = 0;
-
-        if (currentInventorySlot < 0)
-            if (isLeftShiftPressed)
-                currentInventorySlot = __instance.inventory.actualInventory.Count - 1;
-            else
-                currentInventorySlot = 0;
-
-        ClickableComponent c = __instance.inventory.inventory[currentInventorySlot];
-        c.snapMouseCursorToCenter();
-        NarrateInventorySlot(
-            __instance.inventory,
-            c.bounds.Center.X,
-            c.bounds.Center.Y,
-            useMenuChecker: false,
-            announceSections: true
-        );
+        int count = Math.Min(__instance.inventory.actualInventory.Count, __instance.inventory.inventory.Count);
+        currentInventorySlot = CycleIndex(currentInventorySlot, count, isLeftShiftPressed);
+        return __instance.inventory.inventory[currentInventorySlot];
     }
 
     internal static void Cleanup()
