@@ -134,6 +134,8 @@ This includes menus such as shop menus and chest menus.
 
 ## Junimo Note or Community Center Menu Keys
 
+Inside a bundle, you can also move between your inventory, the required items and the deposit slots with your normal movement keys or a gamepad, like in other menus. The section's name is spoken when you move into it. The keys below jump straight to an item instead.
+
 | Key                  | Description                                                   |
 |----------------------|---------------------------------------------------------------|
 | i                    | next item in a bundle                                         |
