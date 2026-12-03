@@ -38,6 +38,73 @@ internal class JunimoNoteMenuPatch : IPatch
             original: AccessTools.Method(typeof(JunimoNoteMenu), "setUpBundleSpecificPage"),
             postfix: new HarmonyMethod(typeof(JunimoNoteMenuPatch), nameof(JunimoNoteMenuPatch.SetUpBundleSpecificPagePatch))
         );
+
+        harmony.Patch(
+            original: AccessTools.DeclaredMethod(typeof(JunimoNoteMenu), nameof(JunimoNoteMenu.IsAutomaticSnapValid)),
+            postfix: new HarmonyMethod(typeof(JunimoNoteMenuPatch), nameof(JunimoNoteMenuPatch.IsAutomaticSnapValidPatch))
+        );
+    }
+
+    /// <summary>
+    /// The required items and the deposit slots are laid out in up to two centered rows, and the
+    /// game moves between them with automatic snapping (to the nearest component in that
+    /// direction). When the rows are uneven, moving right off the end of the shorter row lands on
+    /// the other row, and moving down or up is a tie between two slots that the game breaks by
+    /// list order. This narrows automatic snapping inside those two grids so that left and right
+    /// stay in the row, and up and down always go to the same slot.
+    /// </summary>
+    private static void IsAutomaticSnapValidPatch(
+        JunimoNoteMenu __instance,
+        int direction,
+        ClickableComponent a,
+        ClickableComponent b,
+        ref bool __result
+    )
+    {
+        try
+        {
+            // While part of a stack is being donated, the game limits where the cursor can go: keep its rules.
+            if (!__result || !__instance.specificBundlePage || __instance.currentPartialIngredientDescriptionIndex >= 0)
+                return;
+
+            if (!IsInBundleGrid(__instance, a) || !IsInBundleGrid(__instance, b))
+                return;
+
+            __result = direction is 1 or 3
+                ? a.bounds.Y == b.bounds.Y
+                : ReferenceEquals(b, GetVerticalSnapTarget(__instance, a, movingDown: direction == 2));
+        }
+        catch (Exception e)
+        {
+            Log.Error($"An error occurred in Junimo Note Menu IsAutomaticSnapValid patch:\n{e.Message}\n{e.StackTrace}");
+        }
+    }
+
+    private static bool IsInBundleGrid(JunimoNoteMenu menu, ClickableComponent component)
+        => component is ClickableTextureComponent textureComponent
+           && (menu.ingredientList.Contains(textureComponent) || menu.ingredientSlots.Contains(textureComponent));
+
+    /// <summary>
+    /// The slot in the nearest row above or below, closest horizontally. In uneven rows a slot sits
+    /// between two slots of the other row; then moving down takes the right one and moving up the
+    /// left one, so moving down and back up returns to where you started.
+    /// </summary>
+    private static ClickableComponent? GetVerticalSnapTarget(JunimoNoteMenu menu, ClickableComponent from, bool movingDown)
+    {
+        List<ClickableTextureComponent> candidates = menu.ingredientList
+            .Concat(menu.ingredientSlots)
+            .Where(c => c.visible && (movingDown ? c.bounds.Y > from.bounds.Y : c.bounds.Y < from.bounds.Y))
+            .ToList();
+        if (candidates.Count == 0)
+            return null;
+
+        int rowY = movingDown ? candidates.Min(c => c.bounds.Y) : candidates.Max(c => c.bounds.Y);
+        return candidates
+            .Where(c => c.bounds.Y == rowY)
+            // Distances within a few pixels of each other count as a tie, in case of rounding in the layout.
+            .OrderBy(c => Math.Abs(c.bounds.Center.X - from.bounds.Center.X) / 8)
+            .ThenBy(c => movingDown ? -c.bounds.X : c.bounds.X)
+            .First();
     }
 
     /// <summary>
