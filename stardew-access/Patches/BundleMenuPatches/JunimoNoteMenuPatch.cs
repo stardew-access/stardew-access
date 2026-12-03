@@ -33,6 +33,66 @@ internal class JunimoNoteMenuPatch : IPatch
             original: AccessTools.DeclaredMethod(typeof(JunimoNoteMenu), "draw"),
             postfix: new HarmonyMethod(typeof(JunimoNoteMenuPatch), nameof(JunimoNoteMenuPatch.DrawPatch))
         );
+
+        harmony.Patch(
+            original: AccessTools.Method(typeof(JunimoNoteMenu), "setUpBundleSpecificPage"),
+            postfix: new HarmonyMethod(typeof(JunimoNoteMenuPatch), nameof(JunimoNoteMenuPatch.SetUpBundleSpecificPagePatch))
+        );
+    }
+
+    /// <summary>
+    /// Makes keyboard and gamepad navigation on a bundle page predictable. The game leaves these
+    /// edges on automatic snapping, which moves the cursor to whatever component is nearest:
+    /// down from the bottom of the inventory lands on a deposit slot, and up or left from the
+    /// required items lands somewhere in the middle of the inventory.
+    /// </summary>
+    private static void SetUpBundleSpecificPagePatch(JunimoNoteMenu __instance)
+    {
+        try
+        {
+            if (!Game1.options.SnappyMenus || __instance.inventory == null)
+                return;
+
+            // -1 is a neighbor that doesn't exist, so the cursor stays where it is.
+            foreach (ClickableComponent slot in __instance.inventory.GetBorder(InventoryMenu.BorderSide.Bottom))
+            {
+                if (slot.downNeighborID == -99998)
+                    slot.downNeighborID = -1;
+            }
+
+            List<ClickableTextureComponent> ingredients = __instance.ingredientList;
+            if (ingredients.Count == 0)
+                return;
+
+            // Leaving the required items to the left goes to the inventory's top right slot.
+            ClickableComponent? inventoryTopRight = __instance.inventory.inventory
+                .Where(slot => slot.visible)
+                .OrderBy(slot => slot.bounds.Y)
+                .ThenByDescending(slot => slot.bounds.X)
+                .FirstOrDefault();
+
+            int topRowY = ingredients.Min(ingredient => ingredient.bounds.Y);
+            foreach (ClickableTextureComponent ingredient in ingredients)
+            {
+                if (ingredient.bounds.Y == topRowY)
+                {
+                    ingredient.upNeighborID = -1;
+                    ingredient.upNeighborImmutable = true;
+                }
+
+                bool isLeftmostInRow = ingredients.All(other =>
+                    other.bounds.Y != ingredient.bounds.Y || other.bounds.X >= ingredient.bounds.X);
+                if (isLeftmostInRow && inventoryTopRight != null)
+                {
+                    ingredient.leftNeighborID = inventoryTopRight.myID;
+                    ingredient.leftNeighborImmutable = true;
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            Log.Error($"An error occurred in Junimo Note Menu setUpBundleSpecificPage patch:\n{e.Message}\n{e.StackTrace}");
+        }
     }
 
     private static void DrawPatch(
