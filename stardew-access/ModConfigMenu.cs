@@ -174,6 +174,14 @@ internal static class ModConfigMenu
             getValue: () => config.ReadHoedDirtInMineShafts,
             setValue: value => config.ReadHoedDirtInMineShafts = value
         );
+
+        configMenu.AddBoolOption(
+            manifest,
+            name: () => "Read Grass Once",
+            tooltip: () => "Only speak grass once when moving through consecutive tiles with the same type of grass.",
+            getValue: () => config.ReadGrassOnce,
+            setValue: value => config.ReadGrassOnce = value
+        );
     }
 
     private static void AddTileViewerPage(IGenericModConfigMenuApi configMenu, IManifest manifest, ModConfig config)

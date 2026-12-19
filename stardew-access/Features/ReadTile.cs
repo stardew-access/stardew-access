@@ -6,6 +6,7 @@ using Utils;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
 using StardewValley;
+using StardewValley.TerrainFeatures;
 
 /// <summary>
 /// Reads the name and information about a tile.
@@ -16,6 +17,7 @@ internal class ReadTile : FeatureBase
     private readonly int _delay; // Length of each interval (in ms)
     private bool _shouldPause; // To pause the execution
     private Vector2 _prevTile;
+    private string? _prevGrassName; // Name of the grass at the last automatically read tile, null if it wasn't grass
         
     private static ReadTile? instance;
     public new static ReadTile Instance
@@ -137,8 +139,10 @@ internal class ReadTile : FeatureBase
 
                 (string? name, string? category) = TileInfo.GetNameWithCategoryNameAtTile(tile, currentLocation);
 
+                bool skipGrass = !manuallyTriggered && IsRepeatedGrass(currentLocation, x, y, name) && MainClass.Config.ReadGrassOnce;
+
                 #region Narrate toSpeak
-                if (name != null)
+                if (name != null && !skipGrass)
                     if (manuallyTriggered)
                         MainClass.ScreenReader.Say(Translator.Instance.Translate("feature-read_tile-manually_triggered_info", new {tile_name = name, tile_category = category}), true);
                     else
@@ -188,5 +192,21 @@ internal class ReadTile : FeatureBase
         {
             Log.Error($"Error in Read Tile:\n{e.Message}\n{e.StackTrace}");
         }
+    }
+
+    /// <summary>
+    /// Checks whether the tile would be read as the same grass as the last automatically read tile, and remembers it for the next check.
+    /// </summary>
+    /// <param name="name">The name to be spoken for the tile. Anything else on top of the grass takes priority, in which case this isn't the grass' name.</param>
+    private bool IsRepeatedGrass(GameLocation location, int x, int y, string? name)
+    {
+        bool isGrass = location.terrainFeatures.TryGetValue(new Vector2(x, y), out TerrainFeature? feature)
+                       && feature is Grass grass
+                       && name == TerrainUtils.GetGrassInfoString(grass);
+
+        string? grassName = isGrass ? name : null;
+        bool isRepeated = grassName != null && grassName == _prevGrassName;
+        _prevGrassName = grassName;
+        return isRepeated;
     }
 }

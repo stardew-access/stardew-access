@@ -83,6 +83,7 @@ For a full list of key names, refer to the [Key Bindings List](https://stardewva
 | WateredToggle               | true           | Toggle speaking watered or unwatered for crops                                                     |
 | ReadTileIndexes             | false          | Toggle speaking tile indexes with other info                                                       |
 | ReadHoedDirtInMineShafts    | false          | Toggle speaking hoed dirt (soil) in mine shafts                                                    |
+| ReadGrassOnce               | false          | Only speak grass once when moving through consecutive tiles with the same type of grass            |
 
 ## Tile Viewer Configs
 
@@ -251,6 +252,7 @@ This config is current as of [Beta Release v1.6.0-beta.4](https://github.com/sta
   "WateredToggle": true,
   "ReadTileDebug": false,
   "ReadHoedDirtInMineShafts": false,
+  "ReadGrassOnce": false,
   "TileCursorUpKey": "Up",
   "TileCursorRightKey": "Right",
   "TileCursorDownKey": "Down",
