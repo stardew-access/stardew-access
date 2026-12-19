@@ -93,6 +93,11 @@ internal class ModConfig
     /// </summary>
     public bool ReadHoedDirtInMineShafts { get; set; } = false;
 
+    /// <summary>
+    /// If enabled, grass is only spoken once when moving through consecutive tiles with the same type of grass.
+    /// </summary>
+    public bool ReadGrassOnce { get; set; } = false;
+
     #endregion
 
     #region Tile viewer
